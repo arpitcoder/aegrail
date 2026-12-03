@@ -27,6 +27,7 @@ MIT licensed. Read the code that audits your agents.
 from .agent import Agent
 from .argrules import ArgRule, ArgRuleSet, RuleError
 from .audit import AuditSink
+from .fleet import ControlPlaneShipper  # registers AuditSink.control_plane
 from .budget import Budget
 from .capability import CapabilityError, CapabilityGrant, ToolManifest
 from .exceptions import (
@@ -43,13 +44,14 @@ from .sequence import SequenceRule, SequenceTracker
 from .shadow import Mode, ObservationStore
 from .verdict import Decision, Tier, Verdict
 
-__version__ = "0.4.0"
+from ._version import __version__
 
 __all__ = [
     # the agent itself
     "Agent",
     "Budget",
     "AuditSink",
+    "ControlPlaneShipper",
     # layer 1 — what goes to the model
     "InputGuard",
     # layer 2 — what the agent may ever do

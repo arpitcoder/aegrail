@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aegrail"
-version = "0.4.0"
+dynamic = ["version"]
 description = "Runtime contract enforcement for AI agents. Deterministic rules decide; a model may only escalate."
 readme = "README.md"
 license = "MIT"
@@ -39,6 +39,9 @@ classifiers = [
 # a hand-rolled Redis protocol client.
 dependencies = []
 
+[tool.hatch.version]
+path = "aegrail/_version.py"
+
 [project.optional-dependencies]
 # Contracts ship as YAML. Not required: the rule classes accept plain dicts, so
 # an application that already parses its own config needs nothing extra.
@@ -54,11 +57,14 @@ dev = ["pytest>=7.0", "pyyaml>=6.0"]
 
 [project.urls]
 Homepage = "https://mavops.xyz"
-Documentation = "https://github.com/arpitcoder/mavops/blob/main/sdk/python/README.md"
-Source = "https://github.com/arpitcoder/mavops"
+Documentation = "https://github.com/arpitcoder/aegrail/blob/main/README.md"
+Source = "https://github.com/arpitcoder/aegrail"
+Issues = "https://github.com/arpitcoder/aegrail/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["aegrail"]
 
 [tool.hatch.build.targets.sdist]
-include = ["aegrail", "README.md"]
+# Anchored with a leading slash. Unanchored, "README.md" also matched
+# legacy/README.md and pulled the recovered-source directory into the sdist.
+include = ["/aegrail", "/README.md"]

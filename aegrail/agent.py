@@ -93,6 +93,7 @@ class Agent:
         trace_arguments: bool = False,
         agent_id: Optional[str] = None,
         sequence: Optional[SequenceTracker] = None,
+        input_guard: Optional[Any] = None,
         expect_manifest: Optional[Any] = None,
         max_policy_age: int = 300,
     ):
@@ -108,6 +109,11 @@ class Agent:
         # deliberately for a given agent, not a default they inherit.
         self.trace_arguments = trace_arguments
         self._tools: dict[str, _ToolSpec] = {}
+
+        # Layer 1 lives here rather than at the call site so that what it
+        # found reaches the audit chain. A redaction nobody can point to
+        # afterwards is a claim, not a control.
+        self.input_guard = input_guard
 
         self.hitl = hitl or HITLClient()
 
@@ -993,8 +999,19 @@ class Agent:
             "hitl.approved",
             tool=name,
             identity=self.identity,
+            call=call_args,
             review_id=decision.review_id,
             decided_via=decision.decided_via,
+            # The approver. Without it the chain says a human approved
+            # and cannot say which, which is the first thing anyone asks
+            # when a production change goes wrong.
+            #
+            # getattr, not an attribute access: a custom HITLClient may
+            # return its own decision object, and this line runs AFTER a
+            # human has already approved. Crashing here would abandon an
+            # approved action with nothing but an AttributeError to
+            # explain why it never ran.
+            decided_by=getattr(decision, "decided_by", "") or "",
         )
         return decision.review_id
 
@@ -1086,3 +1103,111 @@ class Agent:
 
     def __repr__(self) -> str:
         return f"<Agent {self.identity} tools={sorted(self._tools)}>"
+
+
+def _check_input(self, text: str, *, source: str = ""):
+    """Run the InputGuard and record what it found.
+
+    Callers used to hold the guard themselves and call `guard.check()`.
+    That worked, and left no trace: the redaction happened, the injected
+    line was flagged, and thirty seconds later there was nothing to show
+    anyone. For the two claims this layer exists to back — "PII is
+    redacted before any data reaches a model" and "injected instructions
+    are not obeyed" — the evidence IS the product. An unrecorded control
+    cannot be audited, and an auditor is right not to take it on trust.
+
+    So the check and the record are one call. Returns the guard's
+    InputResult; send `result.text`, not the original.
+
+    `source` names where the text came from — "telemetry", "ticket",
+    "email" — because the first question after a flagged input is which
+    feed carried it.
+    """
+    if self.input_guard is None:
+        raise RuntimeError(
+            "no input_guard configured; pass input_guard=InputGuard() to Agent()"
+        )
+
+    result = self.input_guard.check(text)
+
+    if result.findings or result.redacted:
+        self.audit.record(
+            "input.flagged",
+            identity=self.identity,
+            source=source,
+            verdict=str(result.verdict),
+            findings=[
+                {"pattern": f.pattern, "action": f.action, "count": f.count}
+                for f in result.findings
+            ],
+            summary=result.summary(),
+            redacted=bool(result.redacted),
+            # The text itself is never recorded. It is the thing that
+            # contained the personal data; copying it into the audit log
+            # to prove it was redacted would defeat the redaction.
+            chars_in=len(text),
+            chars_out=len(result.text),
+        )
+
+    return result
+
+
+Agent.check_input = _check_input
+
+
+def _reasoned(self, text: str, *, step: str = "", confidence: float = -1.0, redact: bool = True):
+    """Seal a step of the agent's own reasoning into the audit chain.
+
+    The rest of this SDK records what the *contract* decided about the
+    agent. That answers "was it allowed", and it is the half an auditor
+    asks for. It does not answer the question everyone actually asks
+    first, which is "why did it want to do that at all" — and an agent
+    that can only show the second half is still a black box with a
+    receipt stapled to it.
+
+    So: the agent states its reasoning as it goes, and that statement
+    goes into the same hash chain as the decisions. Three consequences
+    worth being precise about.
+
+    **It is a claim, not a proof.** This is the agent's account of its
+    own reasoning. A model can narrate one thing and do another, and
+    nothing here detects that. What it gives you is the account it
+    committed to *before* it knew what the contract would say — which is
+    the only version worth reading, because it cannot be written to fit
+    the outcome afterwards.
+
+    **It is tamper-evident.** Being in the chain means the reasoning
+    cannot be edited after the fact any more than a denial can. An
+    incident review reads what was actually claimed at 03:11, not a
+    reconstruction.
+
+    **It is redacted by default.** Reasoning text quotes the data the
+    agent was looking at, which is how customer PII ends up in a log
+    nobody thought of as holding PII. When an InputGuard is configured,
+    the text is redacted before it is sealed. Pass `redact=False` only
+    when you know the text cannot contain personal data.
+
+    `step` names where in the agent's loop this came from —
+    "hypothesis", "plan", "observation" — so a long session reads as a
+    narrative rather than a wall.
+    """
+    cleaned = text
+    redacted = False
+
+    if redact and self.input_guard is not None:
+        result = self.input_guard.check(text)
+        cleaned = result.text
+        redacted = bool(result.redacted)
+
+    event = self.audit.record(
+        "agent.reasoned",
+        identity=self.identity,
+        step=step,
+        text=cleaned,
+        redacted=redacted,
+        **({"confidence": confidence} if confidence >= 0 else {}),
+    )
+    return event
+
+
+Agent.reasoned = _reasoned

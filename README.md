@@ -525,6 +525,36 @@ export MAVOPS_API_BASE=https://api.mavops.xyz   # or your own cluster
 export MAVOPS_API_TOKEN=mvo_...
 ```
 
+Shipping the audit chain is one constructor. Each record is sealed locally
+*before* it is sent, so a record that arrives altered does not verify —
+including if we altered it:
+
+```python
+from aegrail import Agent, AuditSink
+
+agent = Agent(
+    identity="claims-triage/v1",
+    audit=AuditSink.control_plane(
+        api_key=os.environ["MAVOPS_API_TOKEN"],
+        identity="claims-triage/v1",
+        also_file="/var/log/aegrail/audit.jsonl",   # keep a local copy
+    ),
+)
+```
+
+`also_file` is worth setting in production. It is the copy that survives the
+control plane being unreachable, and the copy an auditor can verify without
+trusting the control plane at all:
+
+```bash
+python -m aegrail.verify /var/log/aegrail/audit.jsonl --trail
+```
+
+In Kubernetes no key is needed at all: the SDK picks up the pod's projected
+ServiceAccount token, the server verifies it with a TokenReview against your
+cluster, and the namespace identifies the org. Nothing to provision into the
+workload, nothing to rotate.
+
 Same SDK either way. Self-hosted, tool arguments and audit records never leave
 your network.
 

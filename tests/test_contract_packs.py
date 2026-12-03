@@ -27,12 +27,24 @@ from aegrail.capability import CapabilityGrant
 from aegrail.sequence import SequenceTracker
 from aegrail.verdict import Verdict
 
-# Packs sit at the repo root. Honour an override so the same suite runs
-# against a checkout laid out differently.
-ROOT = os.environ.get(
-    "AEGRAIL_CONTRACTS",
-    os.path.join(os.path.dirname(__file__), "..", "contracts"),
-)
+# This suite runs from two checkouts: the standalone aegrail repo, where the
+# packs sit one level up, and the mavops monorepo, where the SDK is nested and
+# they sit three. Hardcoding either path meant the file could not be copied
+# between them without silently failing — so walk up and find them.
+def _find_contracts():
+    override = os.environ.get("AEGRAIL_CONTRACTS")
+    if override:
+        return override
+    here = os.path.dirname(os.path.abspath(__file__))
+    for _ in range(5):
+        here = os.path.dirname(here)
+        candidate = os.path.join(here, "contracts")
+        if os.path.isdir(candidate):
+            return candidate
+    return os.path.join(os.path.dirname(__file__), "..", "contracts")
+
+
+ROOT = _find_contracts()
 PACKS = sorted(glob.glob(os.path.join(ROOT, "*.yaml")) +
                glob.glob(os.path.join(ROOT, "domains", "*.yaml")))
 

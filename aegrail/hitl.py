@@ -29,6 +29,11 @@ class ReviewDecision:
     edited_content: str = ""
     decided_via: str = ""
 
+    # Who approved it. Carried back from MavOps so the agent can seal it
+    # into its own audit chain: "a human approved this" is a claim until
+    # the record names which one.
+    decided_by: str = ""
+
 
 class HITLClient:
     """Submits reviews to MavOps and waits on the human decision."""
@@ -112,6 +117,7 @@ class HITLClient:
             reason=res.get("rejection_reason", "") or "",
             edited_content=res.get("approved_content", "") or "",
             decided_via=res.get("decided_via", "") or "",
+            decided_by=res.get("decided_by", "") or "",
         )
 
     # ── submit + block ──────────────────────────────────────────────
